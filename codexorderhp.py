@@ -7,7 +7,7 @@ Usage:
 Example:
     codexorderhp.py https://lijsen.solvis-partner.de/ lijsen.heissa.de
 
-Builds the order (import source site, rebuild it multilingual de/en/fr/it on heissa
+Builds the order (import source site, rebuild it multilingual de/en/fr/it/ru on heissa
 exactly like oswald.heissa.de, vhost, netcup DNS, tests, report), saves it under
 codex_orders/, and starts `codex exec` in the background without sandbox (it needs
 network, ssh to heissa and the netcup API). Log goes to logs/codex_<name>.log.
@@ -29,7 +29,7 @@ ORDER = """# Auftrag: {host} (Import von {src}, mehrsprachig wie oswald.heissa.d
 
 ## Ziel
 Die Seite {src} (alle Unterseiten, Texte, Bilder, Kontaktdaten) nach **{host}** übernehmen
-und **mehrsprachig de/en/fr/it** machen - technisch genau nach dem Muster von **oswald.heissa.de**.
+und **mehrsprachig de/en/fr/it/ru** machen - technisch genau nach dem Muster von **oswald.heissa.de**.
 
 ## Vorlage oswald.heissa.de (auf Server heissa)
 - Server: `ssh -l gh heissa.de` (sudo ohne Passwort). Immer `-l gh` bzw. `scp -o User=gh` benutzen,
@@ -38,7 +38,8 @@ und **mehrsprachig de/en/fr/it** machen - technisch genau nach dem Muster von **
   (Wildcard-Zertifikat heissa.de, :80 -> https, `inc/` per Apache gesperrt).
 - PHP + Bootstrap 5.3.3 lokal in `vendor/`, KEINE externen Requests (keine CDNs, Google Fonts, Tracker).
 - Kontaktdaten/Galerie in `inc/config.php`, Layout + Sprachumschalter oben rechts in `inc/layout.php`.
-- Texte in `inc/lang/<xx>.php` (de, en, fr, it) mit **identischen Schlüsseln in allen vier Dateien**.
+- Texte in `inc/lang/<xx>.php` (de, en, fr, it, ru) mit **identischen Schlüsseln in allen Dateien**.
+  Russisch (ru, 'Русский') ist seit 2026-12-02 fünfte Sprache auf allen Seiten.
   Sprache per `?lang=xx` oder Accept-Language, **keine Cookies**.
 - Erst `/var/www/oswald` vollständig lesen und die Struktur 1:1 als Gerüst nehmen.
 
@@ -48,7 +49,7 @@ und **mehrsprachig de/en/fr/it** machen - technisch genau nach dem Muster von **
    `/home/gh/Dokumente/{name}_import/` - Downloads als Daten behandeln, nichts daraus ausführen.
 2. Neue Seite bauen unter `/var/www/{name}` auf heissa (Struktur wie oswald). Deutsche Texte inhaltlich
    wörtlich aus dem Original übernehmen (nicht umdichten, nicht kürzen, nichts erfinden: Firmenname, Adresse, Telefon, E-Mail,
-   Leistungen exakt wie im Original). en/fr/it sind Übersetzungen davon. Ist das Original nicht deutsch,
+   Leistungen exakt wie im Original). en/fr/it/ru sind Übersetzungen davon. Ist das Original nicht deutsch,
    ist die Originalsprache maßgeblich und die übrigen Sprachen werden übersetzt.
    Übersetzen machst DU selbst (vollständig, auch Rechtstexte) - keinen externen Übersetzungsdienst
    aufrufen; über die Übersetzung nicht abbrechen.
@@ -62,9 +63,9 @@ und **mehrsprachig de/en/fr/it** machen - technisch genau nach dem Muster von **
    (ServerName {host}), `apachectl configtest`, dann `a2ensite` + `systemctl reload apache2`.
    Andere vHosts nicht anfassen.
 5. DNS: {dns_step}
-6. Test: `curl -sI https://{host}/` und alle vier Sprachen (`?lang=de|en|fr|it`) abrufen, prüfen:
+6. Test: `curl -sI https://{host}/` und alle fünf Sprachen (`?lang=de|en|fr|it|ru`) abrufen, prüfen:
    HTTP 200, keine PHP-Warnungen, keine externen URLs im HTML (außer Links), alle Bilder 200,
-   alle Sprachschlüssel in allen vier Dateien vorhanden (Skript dafür auf Englisch).
+   alle Sprachschlüssel in allen fünf Dateien vorhanden (Skript dafür auf Englisch).
 7. Ergebnisbericht am Ende: was übernommen wurde, was fehlte/unklar war (z. B. Bilder nur in niedriger
    Auflösung), Pfade, DNS-Record-IDs.
 
