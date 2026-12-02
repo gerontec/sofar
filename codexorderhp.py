@@ -50,6 +50,8 @@ und **mehrsprachig de/en/fr/it** machen - technisch genau nach dem Muster von **
    wörtlich aus dem Original übernehmen (nicht umdichten, nicht kürzen, nichts erfinden: Firmenname, Adresse, Telefon, E-Mail,
    Leistungen exakt wie im Original). en/fr/it sind Übersetzungen davon. Ist das Original nicht deutsch,
    ist die Originalsprache maßgeblich und die übrigen Sprachen werden übersetzt.
+   Übersetzen machst DU selbst (vollständig, auch Rechtstexte) - keinen externen Übersetzungsdienst
+   aufrufen; über die Übersetzung nicht abbrechen.
 3. IMMER ORIGINAL MIGRIEREN: Impressum, Datenschutzerklärung und alle Rechtstexte vollständig und
    wörtlich aus dem Original übernehmen - nicht kürzen, nicht ersetzen, nicht neu formulieren, auch
    wenn Teile (z. B. Tracker, Cookies, Hoster) auf die neue Seite nicht mehr zutreffen; solche Stellen

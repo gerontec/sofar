@@ -7,6 +7,7 @@ https://lijsen.solvis-partner.de/ (Rohdaten liegen schon in /home/gh/Dokumente/l
 
 - Server: `ssh -l gh heissa.de` (immer -l gh, `scp -o User=gh`), Seite /var/www/lijsen. Vorher Backup
   /var/www/lijsen.bak_20261202 (falls schon vorhanden: .bak_20261202b).
+- Übersetzungen machst DU selbst (du bist das Sprachmodell), vollständig; KEINEN externen Übersetzungsdienst aufrufen und nicht wegen der Übersetzung abbrechen. Das Backup /var/www/lijsen.bak_20261202 existiert schon, nicht überschreiben.
 - Deutsch wörtlich und vollständig (nicht kürzen, nicht umformulieren, auch wenn Abschnitte zu Trackern/
   Cookies/Hoster nicht mehr zutreffen). en/fr/it vollständige Übersetzungen davon. Schlüssel in allen
   vier inc/lang/*.php identisch halten.
