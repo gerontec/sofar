@@ -21,9 +21,14 @@ Environment:
   ERIC_UPDATE_DEST      download dir (default /mnt/archive/eric)
   ERIC_UPDATE_REPO      taxsoma clone for the version marker (default ~/taxsoma)
   ERIC_UPDATE_BRANCH    branch to push (default elster-api)
+  ERIC_PLATFORMS        comma list (default Linux-x86_64,Windows-x86_64; also Darwin-universal)
+
+Licence: ELSTER shows the ERiC licence contract before each major version's download page.
+Accepting it is a declaration for the manufacturer; the user allowed this job to accept it
+automatically (2026-12-03). The contract page is archived in <dest>/licences before accepting.
 
 Usage:
-  eric_update.py            # check, download + unpack + git push + mail if newer
+  eric_update.py --accept-licence   # check, accept the licence if asked, download + unpack + git push + mail
   eric_update.py --list     # only print the versions found on the portal
   eric_update.py --no-git   # skip commit/push
 """
@@ -51,12 +56,13 @@ START_PAGES = [
 ]
 ALLOWED_HOSTS = {'www.elster.de', 'download.elster.de'}
 UA = 'Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0'
-PLATFORM = os.environ.get('ERIC_PLATFORM', 'Linux-x86_64')
+PLATFORMS = [x.strip() for x in os.environ.get('ERIC_PLATFORMS', 'Linux-x86_64,Windows-x86_64').split(',') if x.strip()]
 # e.g. ERiC-44.3.6.0-Linux-x86_64.jar
-FILE_RE = re.compile(r'ERiC-(\d+(?:\.\d+){2,3})-([A-Za-z0-9_\-]+?)\.(jar|zip)', re.I)
-DIR_RE = re.compile(r'ERiC-(\d+(?:\.\d+){2,3})')
+FILE_RE = re.compile(r'ERiC-(\d+(?:\.\d+){2,3})-([A-Za-z0-9_\-]+?)\.jar$', re.I)
 MAX_PAGES = 25
 MARKER = 'elster_api/ERIC_VERSION'
+DEST = Path('/mnt/archive/eric')
+ACCEPTED, PENDING = [], []  # licence pages accepted / skipped in this run
 
 
 def log(msg):
@@ -113,10 +119,13 @@ def login(s):
     log(f'login ok ({r.url})')
 
 
-def find_releases(s):
+def find_releases(s, accept=False):
     """Crawl the developer area (bounded) and collect ERiC download links."""
-    seen, queue, found = set(), [urljoin(BASE, p) for p in START_PAGES], {}
-    while queue and len(seen) < MAX_PAGES:
+    seen, queue, found, majors = set(), [urljoin(BASE, p) for p in START_PAGES], {}, {}
+    while (queue or majors) and len(seen) < MAX_PAGES:
+        if not queue:
+            queue.append(majors.pop(max(majors)))
+            majors.clear()
         url = queue.pop(0)
         if url in seen:
             continue
@@ -124,6 +133,10 @@ def find_releases(s):
         r = s.get(url, timeout=30)
         if r.status_code != 200 or 'html' not in r.headers.get('content-type', ''):
             continue
+        if '/lizenzvertrag/' in r.url:
+            r = accept_licence(s, r, accept)
+            if r is None:
+                continue
         if 'entwicklerLoginForm' in r.text:
             sys.exit(f'session lost: {url} shows the login form again')
         for href in parse(r.text).links:
@@ -131,9 +144,11 @@ def find_releases(s):
             pu = urlparse(full)
             if pu.hostname not in ALLOWED_HOSTS:
                 continue
-            m = FILE_RE.search(full)
+            m = FILE_RE.search(pu.path)
             if m:
                 found.setdefault((m.group(1), m.group(2)), full)
+            elif (dm := re.search(r'/download_eric_(\d+)$', pu.path)):
+                majors[int(dm.group(1))] = full  # only the newest major is opened below
             elif pu.hostname == 'www.elster.de' and pu.path.startswith('/elsterweb/entwickler/') \
                     and re.search(r'eric|download|ressourc|version', pu.path, re.I) \
                     and 'logout' not in pu.path:
@@ -142,9 +157,33 @@ def find_releases(s):
     return found
 
 
-def local_newest(dest):
-    vs = [m.group(1) for p in dest.iterdir() if (m := DIR_RE.match(p.name))]
-    return max(vs, key=vkey) if vs else None
+def accept_licence(s, r, accept):
+    """ELSTER shows the ERiC licence contract before every major version's download page.
+    Accepting is a declaration for the manufacturer; the user allowed it on 2026-12-03 for this
+    job (--accept-licence). The contract text is archived in <dest>/licences before accepting."""
+    name = r.url.rstrip('/').rsplit('/', 1)[-1]
+    if not accept:
+        PENDING.append(name)
+        log(f'licence {name} not accepted (run with --accept-licence): download page skipped')
+        return None
+    d = DEST / 'licences'
+    d.mkdir(parents=True, exist_ok=True)
+    f = d / f'{name}_{time.strftime("%Y%m%d_%H%M%S")}.html'
+    f.write_text(r.text, encoding='utf-8')
+    csrf = parse(r.text).csrf
+    if not csrf:
+        sys.exit(f'licence page {name}: no _csrf token')
+    r2 = s.post(r.url, data={'_csrf': csrf}, timeout=30)
+    r2.raise_for_status()
+    if '/lizenzvertrag/' in r2.url:
+        sys.exit(f'licence {name}: still on the contract page after accepting')
+    log(f'licence {name} accepted, contract saved to {f}')
+    ACCEPTED.append(name)
+    return r2
+
+
+def local_has(dest, version, platform):
+    return (dest / f'ERiC-{version}-{platform}.jar').exists()
 
 
 def download(s, url, target):
@@ -211,44 +250,64 @@ def mail(to, subject, body):
 
 
 def main():
+    global DEST
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--dest', default=os.environ.get('ERIC_UPDATE_DEST', '/mnt/archive/eric'))
     ap.add_argument('--list', action='store_true', help='only list the versions found')
     ap.add_argument('--no-git', action='store_true', help='skip commit/push of the version marker')
+    ap.add_argument('--accept-licence', action='store_true',
+                    help='accept the ERiC licence contract when ELSTER asks (contract text is archived)')
     a = ap.parse_args()
 
-    dest = Path(a.dest)
+    DEST = dest = Path(a.dest)
     dest.mkdir(parents=True, exist_ok=True)
     s = requests.Session()
     s.headers['User-Agent'] = UA
     login(s)
-    found = find_releases(s)
+    found = find_releases(s, a.accept_licence)
     if a.list:
-        for (v, plat), url in sorted(found.items(), key=lambda kv: vkey(kv[0][0])):
+        for (v, plat), url in sorted(found.items(), key=lambda kv: (vkey(kv[0][0]), kv[0][1])):
             print(f'{v:12} {plat:20} {url}')
         return
-    mine = {v: url for (v, plat), url in found.items() if plat.lower() == PLATFORM.lower()}
-    if not mine:
-        sys.exit(f'no {PLATFORM} download found - page layout changed? run with --list')
-    newest = max(mine, key=vkey)
-    have = local_newest(dest)
-    log(f'portal newest {newest}, local newest {have}')
-    if have and vkey(newest) <= vkey(have):
+    state_file = dest / 'latest.json'
+    state = json.loads(state_file.read_text()) if state_file.exists() else {}
+    have = state.get('version')
+    new_files = []
+    newest_all = None
+    for plat in PLATFORMS:
+        mine = {v: url for (v, p), url in found.items() if p.lower() == plat.lower()}
+        if not mine:
+            log(f'no {plat} download found - page layout changed? run with --list')
+            continue
+        newest = max(mine, key=vkey)
+        newest_all = newest if not newest_all or vkey(newest) > vkey(newest_all) else newest_all
+        if local_has(dest, newest, plat):
+            continue
+        jar = dest / f'ERiC-{newest}-{plat}.jar'
+        download(s, mine[newest], jar)
+        out = unpack(jar, dest)
+        new_files.append((plat, newest, jar, out))
+        state.setdefault('platforms', {})[plat] = {'version': newest, 'jar': str(jar), 'dir': str(out),
+                                                   'url': mine[newest]}
+    log(f'portal newest {newest_all}, previous {have}, downloaded {len(new_files)}')
+    if not new_files and not ACCEPTED and not PENDING:
         return
-    jar = dest / f'ERiC-{newest}-{PLATFORM}.jar'
-    download(s, mine[newest], jar)
-    out = unpack(jar, dest)
-    (dest / 'latest.json').write_text(json.dumps(
-        {'version': newest, 'jar': str(jar), 'dir': str(out), 'url': mine[newest],
-         'fetched': time.strftime('%Y-%m-%d %H:%M:%S')}, indent=2) + '\n')
-    sha = None if a.no_git else push_marker(newest, have)
+    sha = None
+    if new_files:
+        state.update(version=newest_all, fetched=time.strftime('%Y-%m-%d %H:%M:%S'))
+        state_file.write_text(json.dumps(state, indent=2) + '\n')
+        if not a.no_git and (not have or vkey(newest_all) > vkey(have)):
+            sha = push_marker(newest_all, have)
     to = os.environ.get('ERIC_UPDATE_MAIL_TO')
     if to:
-        mail(to, f'ERiC {newest} heruntergeladen',
-             f'Neue ERiC-Version {newest} (bisher {have}).\n\nJar: {jar}\nEntpackt: {out}\n'
-             f'taxsoma {MARKER}: {sha or "nicht gepusht"}\n\n'
-             'Noch nicht aktiviert: Changelog lesen, CryptParams/DruckParams gegen ericdef.h prüfen,\n'
-             'dann ~/eric auf dem Notebook umhängen und den ERiC-Teil auf heissa (taxsoma) erneuern.\n')
+        lines = [f'{p}: ERiC {v} -> {o}' for p, v, _, o in new_files]
+        body = ('Neu heruntergeladen:\n' + '\n'.join(lines) + '\n\n' if lines else '') + \
+            (f'Lizenzvertrag akzeptiert (Text in {dest}/licences): {", ".join(ACCEPTED)}\n' if ACCEPTED else '') + \
+            (f'Lizenzvertrag wartet auf Zustimmung: {", ".join(PENDING)}\n' if PENDING else '') + \
+            (f'taxsoma {MARKER}: {sha}\n' if sha else '') + \
+            '\nNoch nicht aktiviert: Changelog lesen, CryptParams/DruckParams gegen ericdef.h prüfen,\n' \
+            'dann ~/eric auf dem Notebook, den ERiC-Teil auf heissa und das Windows-Paket erneuern.\n'
+        mail(to, f'ERiC {newest_all}: {len(new_files)} neue Downloads', body)
         log(f'mail sent to {to}')
 
 
