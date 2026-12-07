@@ -37,7 +37,7 @@ TZ = ZoneInfo('Europe/Berlin')
 F_NOM, F_YELLOW, F_RED = 50.0, 0.1, 0.2
 WEB1_CONFIG = '/var/www/web1/config.php'   # $db_host/$db_name/$db_user/$db_pass of the web1 inverter pages
 OWN_DEVICE = '1'
-OWN_LABEL = 'eigene Anlage (Sofar, Lenggries)'
+OWN_LABEL = '83661'   # shown as "Vergleich: 83661" (user 2026-12-07)
 
 
 def get(path, **params):
@@ -109,7 +109,7 @@ def main():
     scale = get('/v1/config')['scale']['L1']
     regions = get('/v1/statistics/regions')['countries']
     midnight = datetime.now(TZ).replace(hour=0, minute=0, second=0, microsecond=0)
-    best, ok, failed = None, 0, 0
+    best, ok, failed, per_region = None, 0, 0, []
     for country in regions:
         for state in country['states']:
             time.sleep(PAUSE)
@@ -121,6 +121,8 @@ def main():
                 failed += 1
                 continue
             ok += 1
+            reg = {'country': country['code'], 'region': state, 'sites': 0, 'worst': None,
+                   'f_min': None, 'u_min': None, 'u_max': None}
             for s in data.get('samples', []):
                 at = datetime.fromisoformat(s['at'].replace('Z', '+00:00')).astimezone(TZ)
                 if at < midnight:
@@ -140,10 +142,21 @@ def main():
                             cands.append((f'Spannung {ph.upper()} ({name})', s[k + suffix], 'V', 1, n,
                                           *voltage_rating(s[k + suffix], scale)))
                 for kind, value, unit, digits, sites, score, level in cands:
+                    v = {'kind': kind, 'value': round(value, digits), 'unit': unit, 'digits': digits,
+                         'score': round(score, 3), 'level': level, 'sites': sites,
+                         'country': country['code'], 'region': state, 'at': at.isoformat()}
+                    reg['sites'] = max(reg['sites'], sites)
+                    if reg['worst'] is None or score > reg['worst']['score']:
+                        reg['worst'] = v
                     if best is None or score > best['score']:
-                        best = {'kind': kind, 'value': round(value, digits), 'unit': unit, 'digits': digits,
-                                'score': round(score, 3), 'level': level, 'sites': sites,
-                                'country': country['code'], 'region': state, 'at': at.isoformat()}
+                        best = v
+                    # per-region lowest frequency, lowest and highest voltage (any of the voltage series)
+                    for key, better in (('f_min', lambda a, b: a < b),) if unit == 'Hz' else \
+                            (('u_min', lambda a, b: a < b), ('u_max', lambda a, b: a > b)):
+                        if reg[key] is None or better(v['value'], reg[key]['value']):
+                            reg[key] = v
+            if reg['worst']:
+                per_region.append(reg)
     if not ok:
         sys.exit(f'all {failed} region queries failed, old file kept')
     try:
@@ -153,6 +166,7 @@ def main():
         own = None
     result = {'computed': datetime.now(TZ).isoformat(timespec='seconds'), 'day': midnight.date().isoformat(),
               'regions_ok': ok, 'regions_failed': failed, 'min_sites': MIN_SITES, 'extreme': best, 'own': own,
+              'regions': sorted(per_region, key=lambda r: -r['worst']['score']),
               'limits': {'voltage': scale, 'frequency_hz': {'yellow': F_YELLOW, 'red': F_RED}},
               'source': BASE + '/statistics'}
     os.makedirs(os.path.dirname(OUT), exist_ok=True)

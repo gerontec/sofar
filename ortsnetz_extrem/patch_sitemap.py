@@ -30,7 +30,7 @@ if (is_array($oe) && !empty($oe['extreme']) && ($oe['day'] ?? '') === date('Y-m-
         $w = $own['worst'];
         if ($w['level'] !== 'gruen' && ($w['kind'] !== $m['kind'] || $w['value'] != $m['value'])) {
             $html .= ', ' . $ampel($w) . ' ' . h($zahl($w)) . ' ' . h($w['kind']) . ' · ' . h($uhr($w));
-            $text .= '; schlechtester eigener Wert ' . $zahl($w) . ' ' . $w['kind'] . ', ' . $uhr($w) . ' Uhr, Ampel ' . $w['level'];
+            $text .= '; schlechtester Wert 83661: ' . $zahl($w) . ' ' . $w['kind'] . ', ' . $uhr($w) . ' Uhr, Ampel ' . $w['level'];
         }
     }
     $text .= ' | Stand ' . date('H:i', strtotime($oe['computed']));
